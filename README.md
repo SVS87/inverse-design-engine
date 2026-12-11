@@ -1,37 +1,68 @@
-# Channel Design Engine — first solver milestone
+# Inverse Design Engine
 
-Compute the pressure drop required to push a specified flow through a straight 2D channel. The analytical parallel-plate solution gives us a known answer before we introduce shape optimization.
-
-## Run
-
-Use Python 3.10+ and NumPy. From this directory:
-
-```bash
-python -m pip install numpy
-python benchmark.py
-python -m unittest -v
-```
-
-The benchmark prints errors and writes the measured velocity profiles and summary to results/. The included CSVs come from an actual CPU run. All quantities are in lattice units.
-
-## What the benchmark measures
-
-The solver evolves nine particle populations per cell using a single-relaxation-time collision step, Guo body forcing and halfway bounce-back at walls. It uses a periodic streamwise boundary. A uniform acceleration drives the fluid around that periodic domain. The reported pressure loss is its equivalent driving pressure difference, density times acceleration times period length. The reference density is one.
-
-The benchmark adjusts the acceleration until the computed flux per unit depth matches 0.08. Only then does it compare the required drive with the analytical prediction, Δp = 12νLQ/H³. It samples the analytical parabola at cell centers and reports relative L2 velocity error. The three heights resolve the same nondimensional, fully developed profile at fixed Q/ν. The eight-cell period is sufficient here because the exact solution is uniform along the channel. Complex geometries need their own length and grid studies.
-
-solver.py accepts a 2D Boolean mask for internal stationary solids. The obstacle test checks for deflection and reduced flow at fixed drive. It is a regression test, not an accuracy benchmark for curved boundaries. The solver assumes low Mach number and uses a weakly compressible lattice model.
+How much extra pressure does it take to split flow evenly between two branches of unequal length? This project uses a 2D lattice Boltzmann flow solver to test changes to a T-junction at a fixed inlet flow rate.
 
 ## First design experiment
 
-Keep a fixed obstacle inside the channel and parameterize its outline while holding its area, the channel envelope, and the target flow fixed. Otherwise the optimizer can win simply by removing material. Compare the final shape against the starting shape on a finer grid. The current binary mask suits reference simulations. For geometry derivatives, introduce a smooth solid representation and compare autodiff sensitivities with centered finite differences before optimizing.
+The right branch is twice as long as the left. Both outlets are held at the same pressure, so more fluid takes the shorter left branch. To bring the split closer to 50/50, the simulation raises a short section of the floor at the left entrance. Only the height of this step changes. Its length stays equal to one branch width.
 
-This milestone runs on CPU with NumPy. Geometry gradients, optimization and thermal transport are future milestones.
+| Left entrance opening | Flow left | Flow right | Extra pressure drop at the same inlet flow |
+|---|---:|---:|---:|
+| 100% of original width | 65.51% | 34.49% | Baseline |
+| 75% | 53.77% | 46.23% | 14.7% |
+| 68.75% | 49.28% | 50.72% | 20.0% |
 
-## T-junction baseline
+These simulations use 16 cells across the unrestricted branch. The narrowest opening in the table leaves 11 of those cells open. It brought the split within one percentage point of the target. Pressure drop is the difference between mean inlet pressure and outlet pressure, compared with the unrestricted junction on the same grid.
 
-Install Matplotlib alongside NumPy and run `python splitter.py` from this directory. This runs both cases, writes results/splitter.csv and results/splitter.png, and checks the split and total flow against the acceptance criteria.
+## Run locally
 
-The inlet is at the bottom. Its prescribed parabolic velocity profile has a mean of 0.001 lattice cells per time step. Both side outlets have the same reference density (equal lattice pressure) and zero tangential velocity. The outgoing normal velocities are solved for. Solid walls use halfway bounce-back. The channel is eight cells wide, with kinematic viscosity 1/6 (Re = 0.048 based on inlet width). Arm lengths exclude the junction itself. The second run doubles only the right arm length.
+Use Python 3.10 or later. From the repository root, run each command on its own line.
 
-The CSV sums outward normal velocities across each outlet to obtain volume flux per unit depth. The imbalance is the absolute difference between total outlet and inlet flux divided by inlet flux. The solver stops when the relative L2 change in the velocity field over 200 steps falls below 1e-8. These tests check symmetry, flow balance and the direction of the response to a longer arm. The asymmetric split is a single-grid baseline and still needs a grid refinement study.
+```sh
+python -m pip install numpy matplotlib
+python -m unittest -v
+python benchmark.py
+python splitter.py
+python entrance_sweep.py
+python grid_study.py
+```
+
+The scripts write their output to `results/`. Open `splitter.png` there to see the velocity fields for the two baseline junctions. The restriction widths, outlet flows, and pressure drops are in `entrance_sweep.csv`.
+
+## Checks on the solver
+
+- **Straight channel.** The solver adjusts the driving force to reach a specified flow rate between parallel walls, then compares the required pressure drop with the analytical solution. At 8, 16, and 32 cells across the channel, the pressure errors were 1.54%, 0.39%, and 0.098%.
+- **Symmetric junction.** With equal branch lengths and equal outlet pressures, the simulation produced a 50/50 split. Total outlet flow differed from inlet flow by 0.36% on the 8-cell grid.
+- **Unequal branches.** With the unrestricted left entrance, the left share was 65.68%, 65.57%, and 65.51% at 8, 12, and 16 cells across the branch. The study kept the geometry proportions and Reynolds number fixed.
+
+The solver runs on CPU with NumPy. It uses a low-Mach, nine-velocity lattice Boltzmann model with bounce-back walls. The straight-channel benchmark uses periodic boundaries and a uniform driving force. The junction uses a prescribed parabolic inlet profile and equal-pressure outlets. All reported quantities are in lattice units unless expressed as percentages.
+
+## Height-and-length experiment
+
+`grid_study.py` varies both the raised-floor height and length. It keeps the inlet flux at 0.008, the branch proportions fixed, and compares every restricted shape with an unrestricted junction on the same grid. The coarse sweep uses 8 cells per branch and tests heights of 1–7 cells with lengths of 0.5, 1, 1.5, and 2 branch widths.
+
+The lowest-pressure tested shape in the inclusive 49–51% target band was:
+
+| Grid | Opening | Step length | Flow left | Pressure drop | Pressure ratio |
+|---|---:|---:|---:|---:|---:|
+| 8 cells | 62.5% | 0.5 branch widths | 50.52% | 0.0015740 | 1.1922 |
+| 16 cells, same proportions | 62.5% | 0.5 branch widths | 49.44% | 0.0004071 | 1.1992 |
+
+The pressure ratio is relative to the unrestricted junction on the same grid. At 16 cells, the selected design costs 19.92% extra pressure versus 20.02% for the earlier one-width restriction. The difference is only 0.10 percentage points: the result demonstrates feasibility, not a resolved pressure advantage. Compare both designs on a finer grid before claiming one is more efficient.
+
+The [study CSV](results/restriction_study.csv) has **31 data rows**, excluding the header: 1 unrestricted control and 28 restricted candidates on the 8-cell grid, then 1 unrestricted control and 1 selected design on the 16-cell grid.
+
+### Verify a different target on the 16-cell grid
+
+From the repository root:
+
+```sh
+python grid_study.py select --target 55 --tolerance 1
+```
+
+This asks for 55% left, within one percentage point (54–56% inclusive). The selector filters the 29 coarse-grid rows to that band and checks them in increasing order of coarse pressure drop. It doubles both step dimensions in cells and reuses a matching 16-cell measurement from the study, the [one-width sweep](results/entrance_sweep.csv), or a previous check. On a miss it simulates the shape and saves the measurement in `results/selector_checks.csv`. It stops at the first fine-grid pass, not necessarily the fine-grid pressure minimum. Pressure penalties use the unrestricted 16-cell control.
+
+For 50% ±1 point, the half-width-long, 62.5%-open design passes at 16 cells (49.44% left, 19.92% extra pressure), so no adaptive search runs.
+
+For 55% ±1 point, the only coarse-feasible geometry has a 75% opening for one branch width: 54.40% left at 8 cells, but only 53.77% left at 16 cells (14.70% extra pressure). After a coarse candidate fails verification and none remain, the selector looks for a bracket in the saved 16-cell measurements at the failed restriction lengths. The unrestricted control is the fully open endpoint at any length. It increases the opening by one cell at a time within the bracket. If adjacent openings skip the entire band, it keeps the opening whose measured split is closer to the target and tries a one-cell length change, first in the direction expected to move the split toward the target. Only measured in-band designs pass.
+

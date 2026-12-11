@@ -31,7 +31,8 @@ def open_boundary(f, normal, speed=None):
         f[index(1, t)] = f[index(-1, -t)] + normal_momentum / 6 - t * tangent
 
 
-def simulate(right_lengths, width=8, mean_speed=0.001, max_steps=40000, *, blocked_rows=0):
+def simulate(right_lengths, width=8, mean_speed=0.001, max_steps=40000, *,
+             blocked_rows=0, blocked_length=None):
     """Left arm and inlet stem are three widths long outside the junction."""
     arm = 3 * width
     height = arm + width
@@ -42,8 +43,14 @@ def simulate(right_lengths, width=8, mean_speed=0.001, max_steps=40000, *, block
     solid[:, stem] = False
     if not isinstance(blocked_rows, int) or not 0 <= blocked_rows < width:
         raise ValueError("blocked_rows must be an integer below the branch width and at least zero")
-    # Raise the floor over one branch width immediately left of the junction.
-    solid[arm:arm + blocked_rows, arm - width:arm] = True
+    if blocked_length is None:
+        blocked_length = width
+    if (not isinstance(blocked_length, int) or
+            not 0 <= blocked_length <= arm):
+        raise ValueError("blocked_length must be an integer from zero to the left arm length")
+    # Raise the floor immediately left of the junction.  The default is one
+    # branch width for compatibility with the original height-only study.
+    solid[arm:arm + blocked_rows, arm - blocked_length:arm] = True
     f = np.broadcast_to(W[:, None, None], (9, height, length)).copy()
     y = (np.arange(width) + 0.5) / width
     inlet = y * (1-y)
