@@ -15,6 +15,14 @@ Expected: **PASS on the 32-cell grid** with a 24/32 opening and a 29-cell restri
 
 ![T-junction showing the inlet, both outlets, and the raised step](./docs/t-junction.svg)
 
+### Example: 60% left flow
+
+```sh
+python grid_study.py select --target 60 --tolerance 1 --budget 2
+```
+
+The 32-cell design passed the inclusive 59–61% band: a 28/32 opening and a 48-cell restriction sent **59.2523%** of the flow left at **7.7833% extra pressure drop** relative to the unrestricted 32-cell junction. The first run used **two new simulations**, one [16-cell check](results/selector_checks.csv) and one [32-cell check](results/selector_32.csv). Repeating the same command with those results saved used **zero new simulations**.
+
 ## First design experiment
 
 The right branch is twice as long as the left. Both outlets are held at the same pressure, so more fluid takes the shorter left branch. To bring the split closer to 50/50, the simulation raises a short section of the floor at the left entrance. Only the height of this step changes. Its length stays equal to one branch width.

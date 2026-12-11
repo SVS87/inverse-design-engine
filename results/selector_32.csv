@@ -1,0 +1,2 @@
+width,blocked_rows,opening_fraction,blocked_length_cells,blocked_length_fraction,delta_p,pressure_ratio,right_arm_widths,steps,Q_in,Q_left,Q_right,left_share,flow_imbalance,inlet_mean_density,residual
+32,4,0.875,48,1.5,9.255121080083602e-05,1.077833433781804,6,57799,0.00799999999999999,0.0047414987244716045,0.0032607227611818612,0.5925228054449947,0.0002776857066844923,1.0002776536324025,9.941384633583356e-09
