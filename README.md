@@ -13,7 +13,7 @@ python grid_study.py select --target 55 --tolerance 1 --budget 0
 
 Expected: **PASS on the 32-cell grid** with a 24/32 opening and a 29-cell restriction: **54.0785% left flow** and **+14.1368% pressure drop** relative to the unrestricted junction at the same flow. The command ends with `New simulations: 0/0.` To request **65% left**, change only `--target 55` to `--target 65`.
 
-![T-junction with flow entering from below and splitting left and right. A raised step sits on the floor of the left arm immediately beside the junction.](docs/t-junction.svg)
+![T-junction showing the inlet, both outlets, and the raised step](./docs/t-junction.svg)
 
 ## First design experiment
 
