@@ -2,6 +2,19 @@
 
 How much extra pressure does it take to split flow evenly between two branches of unequal length? This project uses a 2D lattice Boltzmann flow solver to test changes to a T-junction at a fixed inlet flow rate.
 
+## Quick start
+
+From the repository root with Python 3.10 or later, install the dependencies and request **55% left flow** with an inclusive **±1 percentage point** tolerance:
+
+```sh
+python -m pip install numpy matplotlib
+python grid_study.py select --target 55 --tolerance 1 --budget 0
+```
+
+Expected: **PASS on the 32-cell grid** with a 24/32 opening and a 29-cell restriction: **54.0785% left flow** and **+14.1368% pressure drop** relative to the unrestricted junction at the same flow. The command ends with `New simulations: 0/0.` To request **65% left**, change only `--target 55` to `--target 65`.
+
+![T-junction with flow entering from below and splitting left and right. A raised step sits on the floor of the left arm immediately beside the junction.](docs/t-junction.svg)
+
 ## First design experiment
 
 The right branch is twice as long as the left. Both outlets are held at the same pressure, so more fluid takes the shorter left branch. To bring the split closer to 50/50, the simulation raises a short section of the floor at the left entrance. Only the height of this step changes. Its length stays equal to one branch width.
@@ -52,15 +65,19 @@ The pressure ratio is relative to the unrestricted junction on the same grid. At
 
 The [study CSV](results/restriction_study.csv) has **31 data rows**, excluding the header: 1 unrestricted control and 28 restricted candidates on the 8-cell grid, then 1 unrestricted control and 1 selected design on the 16-cell grid.
 
-### Verify a different target on the 16-cell grid
+### Select a flow split and verify it on the 32-cell grid
 
 From the repository root:
 
 ```sh
-python grid_study.py select --target 55 --tolerance 1
+python grid_study.py select --target 55 --tolerance 1 --budget 0
 ```
 
-This asks for 55% left, within one percentage point (54–56% inclusive). The selector filters the 29 coarse-grid rows to that band and checks them in increasing order of coarse pressure drop. It doubles both step dimensions in cells and reuses a matching 16-cell measurement from the study, the [one-width sweep](results/entrance_sweep.csv), or a previous check. On a miss it simulates the shape and saves the measurement in `results/selector_checks.csv`. It stops at the first fine-grid pass, not necessarily the fine-grid pressure minimum. Pressure penalties use the unrestricted 16-cell control.
+This asks for 55% left, within one percentage point (54–56% inclusive). Change either number for another objective. The budget caps **new solver runs per invocation**, including controls and 16-cell checks; cache hits are free. Zero means saved results only. Omit the flag for a budget of three runs.
+
+The selector checks coarse-feasible geometries in increasing coarse pressure order at 16 cells, then doubles the selected cell dimensions to preserve proportions at 32 cells. If no 16-cell geometry qualifies, the nearest measured 16-cell split can seed the search. A 32-cell miss guides one-cell changes to length or opening from the closest measured misses: shorten or open the restriction to increase left flow, or lengthen or narrow it to decrease left flow. Saved neighbors are preferred. New 32-cell measurements go in `results/selector_32.csv`; historical comparisons remain unchanged. Success (exit 0) requires a measured 32-cell pass, not a global pressure optimum. An unsuccessful or budget-limited search exits 1.
+
+For the command above, the [saved 30-cell length](results/fixed_55_refinement.csv) gives 53.8814% left at 32 cells; the [29-cell length](results/fixed_55_length29.csv) gives 54.0785% left and passes, with a 14.1368% penalty relative to the unrestricted 32-cell control. Both openings are 24/32. No new simulations are needed.
 
 For 50% ±1 point, the half-width-long, 62.5%-open design passes at 16 cells (49.44% left, 19.92% extra pressure), so no adaptive search runs.
 

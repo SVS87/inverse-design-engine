@@ -23,14 +23,15 @@ def select_design(rows, target, tolerance):
     return next(iter(ranked_candidates(rows, target, tolerance)), None)
 
 
-def query_saved(target, tolerance):
+def select_at_16(target, tolerance, run, allow_nearest=False):
     with RESULTS.open(newline="") as stream:
         study = list(csv.DictReader(stream))
     candidates = ranked_candidates(study, target, tolerance)
     if not candidates:
         print(f"No tested coarse-grid geometry meets {target:g}% left "
               f"+/- {tolerance:g} percentage points.")
-        return 1
+        if not allow_nearest:
+            return None
 
     fine_width = 16
     scale = fine_width // COARSE_WIDTH
@@ -51,7 +52,7 @@ def query_saved(target, tolerance):
         key = (height, length if height else 0)
         if key in known:
             return known[key], "reused"
-        row = measure(fine_width, height, length, baseline)
+        row = run(fine_width, height, length, baseline)
         with cache.open("a+", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=row)
             if stream.tell() == 0:
@@ -73,18 +74,29 @@ def query_saved(target, tolerance):
               f"coarse {float(row['left_share']):.2%} left, fine {share:.2%} left "
               f"({source}), fine pressure penalty {float(fine['delta_p'])/baseline-1:.2%}.")
         if passed:
-            return 0
+            return height, length
     print(f"All {len(candidates)} coarse-feasible candidates checked; none passed "
           f"at 16 cells for {target:g}% +/- {tolerance:g} percentage points.")
     # Refine at the lengths of the failed candidates, in their original order.
     lengths = dict.fromkeys(int(r["blocked_length_cells"]) * scale for r in candidates
                             if int(r["blocked_rows"]))
     for length in lengths:
-        if refine_opening(fine_width, length, target, tolerance, known, fine_check, baseline):
+        geometry = refine_opening(fine_width, length, target, tolerance, known, fine_check, baseline)
+        if geometry is not None:
             print(f"Adaptive design meets {target:g}% +/- {tolerance:g} points at 16 cells.")
-            return 0
+            return geometry
+    if allow_nearest:
+        seed = min(known, key=lambda k: (abs(float(known[k]["left_share"]) - target / 100),
+                                         float(known[k]["delta_p"])))
+        print("Using the nearest measured 16-cell split as the 32-cell search seed.")
+        return seed
     print("No verified design found in the adaptive checks.")
-    return 1
+    return None
+
+
+def query_saved(target, tolerance):
+    """Legacy 16-cell query; the command-line selector also verifies at 32."""
+    return int(select_at_16(target, tolerance, measure) is None)
 
 
 def refine_opening(width, length, target, tolerance, known, fine_check, baseline):
@@ -107,7 +119,7 @@ def refine_opening(width, length, target, tolerance, known, fine_check, baseline
     for opening in openings:
         if lower <= samples[opening] <= upper:
             evaluate(opening, length)
-            return True
+            return width - opening, length if opening < width else 0
     for a, b in zip(openings, openings[1:]):
         if not (samples[a] < lower and samples[b] > upper):
             continue
@@ -117,7 +129,7 @@ def refine_opening(width, length, target, tolerance, known, fine_check, baseline
             share = evaluate(a + 1, length)
             samples[a + 1] = share
             if lower <= share <= upper:
-                return True
+                return width - (a + 1), length
             if share > upper:
                 b = a + 1
             else:
@@ -130,8 +142,107 @@ def refine_opening(width, length, target, tolerance, known, fine_check, baseline
         for neighbor in (length + direction, length - direction):
             if closer < width and 0 < neighbor <= 3 * width:
                 if lower <= evaluate(closer, neighbor) <= upper:
-                    return True
-    return False
+                    return width - closer, neighbor
+    return None
+
+
+def verify_at_32(seed, target, tolerance, run):
+    width = 32
+    known = {}
+    baseline = None
+    for path in RESULTS.parent.glob("fixed_*csv"):
+        with path.open(newline="") as stream:
+            for row in csv.DictReader(stream):
+                if int(row["width"]) != width:
+                    continue
+                height = width - int(row["opening_cells"])
+                known[height, int(row["restriction_length_cells"])] = row
+                baseline = float(row["control_delta_p"])
+                if row.get("control_left_share"):
+                    known[0, 0] = dict(left_share=row["control_left_share"], delta_p=baseline)
+
+    cache = RESULTS.with_name("selector_32.csv")
+    if cache.exists():
+        with cache.open(newline="") as stream:
+            for row in csv.DictReader(stream):
+                key = int(row["blocked_rows"]), int(row["blocked_length_cells"])
+                known[key] = row
+                if key == (0, 0):
+                    baseline = float(row["delta_p"])
+
+    def check(key):
+        if key in known:
+            return known[key], "reused"
+        row = run(width, *key, baseline)
+        with cache.open("a+", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=row)
+            if stream.tell() == 0:
+                writer.writeheader()
+            writer.writerow(row)
+        known[key] = row
+        return row, "simulated"
+
+    if baseline is None:
+        control, _ = check((0, 0))
+        baseline = float(control["delta_p"])
+    lower, upper = (target - tolerance) / 100, (target + tolerance) / 100
+    key = seed[0] * 2, seed[1] * 2
+    tried = {}
+    while True:
+        row, source = check(key)
+        share = float(row["left_share"])
+        passed = lower <= share <= upper
+        height, length = key
+        print(f"32-cell {'PASS' if passed else 'MISS'} ({source}): "
+              f"opening {width-height}/{width}, length {length} cells; "
+              f"{share:.4%} left, pressure penalty {float(row['delta_p']) / baseline - 1:.4%}.")
+        if passed:
+            return 0
+        tried[key] = share
+        # Expand from the closest measured miss first. Shortening or opening
+        # the step should increase left flow; length gives the smaller change.
+        neighbors = []
+        for h, n in sorted(tried, key=lambda k: abs(tried[k] - target / 100)):
+            direction = -1 if tried[h, n] < lower else 1
+            moves = [(h, n + direction), (h + direction, n)]
+            if h == 0 and direction == 1:
+                moves = [(1, 1)]
+            for hh, nn in moves:
+                if hh == 0:
+                    nn = 0
+                if 0 <= hh < width and (hh == 0 or 1 <= nn < 3 * width):
+                    if (hh, nn) not in tried:
+                        neighbors.append((hh, nn))
+        if not neighbors:
+            print("No unchecked nearby geometry in the indicated direction; no 32-cell pass.")
+            return 1
+        # Use measured neighbors before spending budget; do not interpolate a pass.
+        key = next((k for k in neighbors if k in known), neighbors[0])
+
+
+class BudgetExhausted(Exception):
+    pass
+
+
+def select_verified(target, tolerance, budget):
+    used = 0
+
+    def run(width, height, length, baseline):
+        nonlocal used
+        if used >= budget:
+            raise BudgetExhausted(f"Budget exhausted before checking {width}-cell "
+                                  f"opening {width-height}/{width}, length {length}.")
+        used += 1
+        return measure(width, height, length, baseline)
+
+    try:
+        seed = select_at_16(target, tolerance, run, allow_nearest=True)
+        status = verify_at_32(seed, target, tolerance, run)
+    except BudgetExhausted as error:
+        print(f"{error} No 32-cell pass verified.")
+        status = 1
+    print(f"New simulations: {used}/{budget}.")
+    return status
 
 
 def measure(width, blocked_rows, blocked_length, baseline_drop):
@@ -209,13 +320,17 @@ def main():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     select = parser.add_subparsers(dest="command").add_parser(
-        "select", help="verify coarse-feasible designs at 16 cells in coarse pressure order")
+        "select", help="select a geometry and verify its split at 32 cells")
     select.add_argument("--target", required=True, type=float, help="percent flow left")
     select.add_argument("--tolerance", type=float, default=1,
                         help="inclusive tolerance in percentage points (default: 1)")
+    select.add_argument("--budget", type=int, default=3,
+                        help="maximum new simulations across all grids (default: 3; 0: saved only)")
     args = parser.parse_args()
     if args.command == "select":
         if not (0 <= args.target <= 100 and 0 <= args.tolerance <= 100):
             select.error("target and tolerance must each be between 0 and 100")
-        raise SystemExit(query_saved(args.target, args.tolerance))
+        if args.budget < 0:
+            select.error("budget must be nonnegative")
+        raise SystemExit(select_verified(args.target, args.tolerance, args.budget))
     main()
