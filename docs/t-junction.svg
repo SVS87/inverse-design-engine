@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 254" role="img" aria-labelledby="title desc">
+  <title id="title">T-junction and left entrance restriction</title>
+  <desc id="desc">The inlet flows upward. The shorter arm exits left. A raised rectangular step just before the left arm meets the stem leaves 24 of 32 cells open.</desc>
+  <rect width="680" height="254" fill="#fff"/>
+  <path d="M40 55H640V105H285V211H235V105H40Z" fill="#dcf1f5"/>
+  <path d="M40 55H640 M40 105H235V211 M285 211V105H640" stroke="#204659" stroke-width="3" fill="none"/>
+  <rect x="190" y="92.5" width="45" height="12.5" fill="#a74315"/>
+  <g stroke="#126879" stroke-width="3" fill="none">
+    <path d="M118 80H61l9 -6 M61 80l9 6 M540 80h76l-9 -6 M616 80l-9 6 M260 192v-45l-6 9 M260 147l6 9"/>
+  </g>
+  <path d="M203 101l-37 47H49" fill="none" stroke="#a74315" stroke-width="2"/>
+  <g font-family="sans-serif" font-size="16" fill="#173e4e">
+    <text x="40" y="36">Left outlet (short arm)</text>
+    <text x="640" y="36" text-anchor="end">Right outlet (long arm)</text>
+    <text x="49" y="170" fill="#86350f">Raised restriction</text>
+    <text x="49" y="191" font-size="14">at left entrance</text>
+    <text x="260" y="238" text-anchor="middle">Inlet</text>
+  </g>
+</svg>
