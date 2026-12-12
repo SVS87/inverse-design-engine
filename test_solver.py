@@ -1,10 +1,18 @@
 import unittest
 import numpy as np
 from benchmark import benchmark
+from bend import measure_bend
 from solver import solve
 
 
 class FlowTests(unittest.TestCase):
+    def test_open_bend(self):
+        row = measure_bend()
+        self.assertAlmostEqual(row["Q_in"], 0.008, places=10)
+        self.assertGreater(row["Q_out"], 0)
+        self.assertAlmostEqual(row["delta_p"], 0.00161255352, places=9)
+        self.assertLess(row["flow_imbalance"], 0.005)
+
     def test_parallel_plate_refinement(self):
         coarse, _ = benchmark(8)
         fine, _ = benchmark(16)
