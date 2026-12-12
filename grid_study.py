@@ -23,9 +23,18 @@ def select_design(rows, target, tolerance):
     return next(iter(ranked_candidates(rows, target, tolerance)), None)
 
 
-def select_at_16(target, tolerance, run, allow_nearest=False):
-    with RESULTS.open(newline="") as stream:
-        study = list(csv.DictReader(stream))
+def saved_rows(path, arms):
+    if path.exists():
+        with path.open(newline="") as stream:
+            for row in csv.DictReader(stream):
+                junction = (float(row.get("left_arm_widths") or 3),
+                            float(row.get("right_arm_widths") or 6))
+                if junction == arms:
+                    yield row
+
+
+def select_at_16(target, tolerance, run, allow_nearest=False, arms=(3, 6)):
+    study = list(saved_rows(RESULTS, arms))
     candidates = ranked_candidates(study, target, tolerance)
     if not candidates:
         print(f"No tested coarse-grid geometry meets {target:g}% left "
@@ -35,11 +44,9 @@ def select_at_16(target, tolerance, run, allow_nearest=False):
 
     fine_width = 16
     scale = fine_width // COARSE_WIDTH
-    cache = RESULTS.with_name("selector_checks.csv")
-    for path in (RESULTS.with_name("entrance_sweep.csv"), cache):
-        if path.exists():
-            with path.open(newline="") as stream:
-                study.extend(csv.DictReader(stream))
+    cache = RESULTS.with_name("junction_checks.csv")
+    for path in (RESULTS.with_name("entrance_sweep.csv"), RESULTS.with_name("selector_checks.csv"), cache):
+        study.extend(saved_rows(path, arms))
     # The older entrance sweep used a fixed length of one branch width.
     known = {}
     for row in study:
@@ -63,6 +70,9 @@ def select_at_16(target, tolerance, run, allow_nearest=False):
 
     control, _ = fine_check(0, 0)
     baseline = float(control["delta_p"])
+    if (target - tolerance) / 100 <= float(control["left_share"]) <= (target + tolerance) / 100:
+        print(f"Selected unrestricted 16-cell junction: {float(control['left_share']):.4%} left.")
+        return 0, 0
     for row in candidates:
         height = int(row["blocked_rows"]) * scale
         length = int(row["blocked_length_cells"]) * scale if height else 0
@@ -81,7 +91,7 @@ def select_at_16(target, tolerance, run, allow_nearest=False):
     lengths = dict.fromkeys(int(r["blocked_length_cells"]) * scale for r in candidates
                             if int(r["blocked_rows"]))
     for length in lengths:
-        geometry = refine_opening(fine_width, length, target, tolerance, known, fine_check, baseline)
+        geometry = refine_opening(fine_width, length, target, tolerance, known, fine_check, baseline, arms[0])
         if geometry is not None:
             print(f"Adaptive design meets {target:g}% +/- {tolerance:g} points at 16 cells.")
             return geometry
@@ -99,7 +109,7 @@ def query_saved(target, tolerance):
     return int(select_at_16(target, tolerance, measure) is None)
 
 
-def refine_opening(width, length, target, tolerance, known, fine_check, baseline):
+def refine_opening(width, length, target, tolerance, known, fine_check, baseline, left_length=3):
     lower, upper = (target - tolerance) / 100, (target + tolerance) / 100
 
     def evaluate(opening, step_length):
@@ -140,35 +150,35 @@ def refine_opening(width, length, target, tolerance, known, fine_check, baseline
         # Shorten the step to raise left flow; lengthen it to lower left flow.
         direction = -1 if samples[closer] < lower else 1
         for neighbor in (length + direction, length - direction):
-            if closer < width and 0 < neighbor <= 3 * width:
+            if closer < width and 0 < neighbor < left_length * width:
                 if lower <= evaluate(closer, neighbor) <= upper:
                     return width - closer, neighbor
     return None
 
 
-def verify_at_32(seed, target, tolerance, run):
+def verify_at_32(seed, target, tolerance, run, arms=(3, 6)):
     width = 32
     known = {}
     baseline = None
     for path in RESULTS.parent.glob("fixed_*csv"):
-        with path.open(newline="") as stream:
-            for row in csv.DictReader(stream):
-                if int(row["width"]) != width:
-                    continue
-                height = width - int(row["opening_cells"])
-                known[height, int(row["restriction_length_cells"])] = row
-                baseline = float(row["control_delta_p"])
-                if row.get("control_left_share"):
-                    known[0, 0] = dict(left_share=row["control_left_share"], delta_p=baseline)
+        for row in saved_rows(path, arms):
+            if int(row["width"]) != width:
+                continue
+            height = width - int(row["opening_cells"])
+            known[height, int(row["restriction_length_cells"])] = row
+            baseline = float(row["control_delta_p"])
+            if row.get("control_left_share"):
+                known[0, 0] = dict(left_share=row["control_left_share"], delta_p=baseline)
 
-    cache = RESULTS.with_name("selector_32.csv")
-    if cache.exists():
-        with cache.open(newline="") as stream:
-            for row in csv.DictReader(stream):
-                key = int(row["blocked_rows"]), int(row["blocked_length_cells"])
-                known[key] = row
-                if key == (0, 0):
-                    baseline = float(row["delta_p"])
+    cache = RESULTS.with_name("junction_checks.csv")
+    for path in (RESULTS.with_name("selector_32.csv"), cache):
+        for row in saved_rows(path, arms):
+            if int(row["width"]) != width:
+                continue
+            key = int(row["blocked_rows"]), int(row["blocked_length_cells"])
+            known[key] = row
+            if key == (0, 0):
+                baseline = float(row["delta_p"])
 
     def check(key):
         if key in known:
@@ -187,6 +197,8 @@ def verify_at_32(seed, target, tolerance, run):
         baseline = float(control["delta_p"])
     lower, upper = (target - tolerance) / 100, (target + tolerance) / 100
     key = seed[0] * 2, seed[1] * 2
+    if (0, 0) in known and lower <= float(known[0, 0]["left_share"]) <= upper:
+        key = (0, 0)
     tried = {}
     while True:
         row, source = check(key)
@@ -210,7 +222,7 @@ def verify_at_32(seed, target, tolerance, run):
             for hh, nn in moves:
                 if hh == 0:
                     nn = 0
-                if 0 <= hh < width and (hh == 0 or 1 <= nn < 3 * width):
+                if 0 <= hh < width and (hh == 0 or 1 <= nn < arms[0] * width):
                     if (hh, nn) not in tried:
                         neighbors.append((hh, nn))
         if not neighbors:
@@ -224,8 +236,9 @@ class BudgetExhausted(Exception):
     pass
 
 
-def select_verified(target, tolerance, budget):
+def select_verified(target, tolerance, budget, arms=(3, 6)):
     used = 0
+    print(f"Junction: left {arms[0]:g}, right {arms[1]:g} branch widths.")
 
     def run(width, height, length, baseline):
         nonlocal used
@@ -233,11 +246,11 @@ def select_verified(target, tolerance, budget):
             raise BudgetExhausted(f"Budget exhausted before checking {width}-cell "
                                   f"opening {width-height}/{width}, length {length}.")
         used += 1
-        return measure(width, height, length, baseline)
+        return measure(width, height, length, baseline, arms=arms)
 
     try:
-        seed = select_at_16(target, tolerance, run, allow_nearest=True)
-        status = verify_at_32(seed, target, tolerance, run)
+        seed = select_at_16(target, tolerance, run, allow_nearest=True, arms=arms)
+        status = verify_at_32(seed, target, tolerance, run, arms)
     except BudgetExhausted as error:
         print(f"{error} No 32-cell pass verified.")
         status = 1
@@ -245,11 +258,11 @@ def select_verified(target, tolerance, budget):
     return status
 
 
-def measure(width, blocked_rows, blocked_length, baseline_drop):
+def measure(width, blocked_rows, blocked_length, baseline_drop, *, arms=(3, 6)):
     """Run one shape and report pressure relative to its unrestricted control."""
     flux = 0.008
     metrics, _ = simulate(
-        6, width=width, mean_speed=flux / width,
+        arms[1], left_length=arms[0], width=width, mean_speed=flux / width,
         max_steps=40000 * (width // 4) ** 2,
         blocked_rows=blocked_rows, blocked_length=blocked_length,
     )
@@ -326,11 +339,16 @@ if __name__ == "__main__":
                         help="inclusive tolerance in percentage points (default: 1)")
     select.add_argument("--budget", type=int, default=3,
                         help="maximum new simulations across all grids (default: 3; 0: saved only)")
+    select.add_argument("--left-length", type=float, default=3, help="left arm in branch widths (default: 3)")
+    select.add_argument("--right-length", type=float, default=6, help="right arm in branch widths (default: 6)")
     args = parser.parse_args()
     if args.command == "select":
         if not (0 <= args.target <= 100 and 0 <= args.tolerance <= 100):
             select.error("target and tolerance must each be between 0 and 100")
         if args.budget < 0:
             select.error("budget must be nonnegative")
-        raise SystemExit(select_verified(args.target, args.tolerance, args.budget))
+        arms = (args.left_length, args.right_length)
+        if not all(n > 0 and float(16 * n).is_integer() for n in arms):
+            select.error("arm lengths must span a positive whole number of cells on the 16-cell grid")
+        raise SystemExit(select_verified(args.target, args.tolerance, args.budget, arms))
     main()

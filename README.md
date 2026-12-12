@@ -23,6 +23,14 @@ python grid_study.py select --target 60 --tolerance 1 --budget 2
 
 The 32-cell design passed the inclusive 59–61% band: a 28/32 opening and a 48-cell restriction sent **59.2523%** of the flow left at **7.7833% extra pressure drop** relative to the unrestricted 32-cell junction. The first run used **two new simulations**, one [16-cell check](results/selector_checks.csv) and one [32-cell check](results/selector_32.csv). Repeating the same command with those results saved used **zero new simulations**.
 
+### Example: equal-length arms
+
+```sh
+python grid_study.py select --left-length 3 --right-length 3 --target 50 --tolerance 1 --budget 2
+```
+
+Lengths are measured outward from the junction in branch widths; the inlet stem stays three widths long. Omitting the flags selects the original left/right lengths of 3/6. The selector checks the unrestricted geometry first and computes pressure penalties against the **same arm lengths on the same grid**. New measurements record both lengths in [junction_checks.csv](results/junction_checks.csv). The published legacy selector data belong to the 3/6 junction.
+
 ## First design experiment
 
 The right branch is twice as long as the left. Both outlets are held at the same pressure, so more fluid takes the shorter left branch. To bring the split closer to 50/50, the simulation raises a short section of the floor at the left entrance. Only the height of this step changes. Its length stays equal to one branch width.
@@ -83,7 +91,7 @@ python grid_study.py select --target 55 --tolerance 1 --budget 0
 
 This asks for 55% left, within one percentage point (54–56% inclusive). Change either number for another objective. The budget caps **new solver runs per invocation**, including controls and 16-cell checks; cache hits are free. Zero means saved results only. Omit the flag for a budget of three runs.
 
-The selector checks coarse-feasible geometries in increasing coarse pressure order at 16 cells, then doubles the selected cell dimensions to preserve proportions at 32 cells. If no 16-cell geometry qualifies, the nearest measured 16-cell split can seed the search. A 32-cell miss guides one-cell changes to length or opening from the closest measured misses: shorten or open the restriction to increase left flow, or lengthen or narrow it to decrease left flow. Saved neighbors are preferred. New 32-cell measurements go in `results/selector_32.csv`; historical comparisons remain unchanged. Success (exit 0) requires a measured 32-cell pass, not a global pressure optimum. An unsuccessful or budget-limited search exits 1.
+After the unrestricted check, the selector checks coarse-feasible geometries in increasing coarse pressure order at 16 cells, then doubles the selected cell dimensions to preserve proportions at 32 cells. If no 16-cell geometry qualifies, the nearest measured 16-cell split can seed the search. A 32-cell miss guides one-cell changes to length or opening from the closest measured misses: shorten or open the restriction to increase left flow, or lengthen or narrow it to decrease left flow. Saved neighbors are preferred. Success (exit 0) requires a measured 32-cell pass, not a global pressure optimum. An unsuccessful or budget-limited search exits 1.
 
 For the command above, the [saved 30-cell length](results/fixed_55_refinement.csv) gives 53.8814% left at 32 cells; the [29-cell length](results/fixed_55_length29.csv) gives 54.0785% left and passes, with a 14.1368% penalty relative to the unrestricted 32-cell control. Both openings are 24/32. No new simulations are needed.
 

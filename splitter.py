@@ -32,13 +32,17 @@ def open_boundary(f, normal, speed=None):
 
 
 def simulate(right_lengths, width=8, mean_speed=0.001, max_steps=40000, *,
-             blocked_rows=0, blocked_length=None):
-    """Left arm and inlet stem are three widths long outside the junction."""
-    arm = 3 * width
-    height = arm + width
-    length = arm + width + right_lengths * width
+             blocked_rows=0, blocked_length=None, left_length=3):
+    """Outlet arm lengths exclude the junction; the inlet stem stays three widths."""
+    left_cells, right_cells = left_length * width, right_lengths * width
+    if not all(float(n).is_integer() and n > 0 for n in (left_cells, right_cells)):
+        raise ValueError("Each arm must span a positive whole number of lattice cells")
+    arm = int(left_cells)
+    floor = 3 * width
+    height = floor + width
+    length = arm + width + int(right_cells)
     solid = np.ones((height, length), dtype=bool)
-    solid[arm:, :] = False
+    solid[floor:, :] = False
     stem = slice(arm, arm + width)
     solid[:, stem] = False
     if not isinstance(blocked_rows, int) or not 0 <= blocked_rows < width:
@@ -50,7 +54,7 @@ def simulate(right_lengths, width=8, mean_speed=0.001, max_steps=40000, *,
         raise ValueError("blocked_length must be an integer from zero to the left arm length")
     # Raise the floor immediately left of the junction.  The default is one
     # branch width for compatibility with the original height-only study.
-    solid[arm:arm + blocked_rows, arm - blocked_length:arm] = True
+    solid[floor:floor + blocked_rows, arm - blocked_length:arm] = True
     f = np.broadcast_to(W[:, None, None], (9, height, length)).copy()
     y = (np.arange(width) + 0.5) / width
     inlet = y * (1-y)
@@ -84,16 +88,16 @@ def simulate(right_lengths, width=8, mean_speed=0.001, max_steps=40000, *,
             pulled = np.roll(post[i], (dy, dx), axis=(0, 1))
             f[i] = np.where(blocked[i], post[OPPOSITE[i]], pulled)
         open_boundary(f[:, 0, stem], (0, 1), inlet)
-        open_boundary(f[:, arm:, 0], (1, 0))
-        open_boundary(f[:, arm:, -1], (-1, 0))
+        open_boundary(f[:, floor:, 0], (1, 0))
+        open_boundary(f[:, floor:, -1], (-1, 0))
         f[:, solid] = W[:, None]
     else:
         raise RuntimeError("Flow did not converge")
 
     q_in = uy[0, stem].sum()
-    q_left = -ux[arm:, 0].sum()
-    q_right = ux[arm:, -1].sum()
-    row = dict(right_arm_widths=right_lengths, steps=step-1, Q_in=q_in,
+    q_left = -ux[floor:, 0].sum()
+    q_right = ux[floor:, -1].sum()
+    row = dict(left_arm_widths=left_length, right_arm_widths=right_lengths, steps=step-1, Q_in=q_in,
                Q_left=q_left, Q_right=q_right, left_share=q_left/(q_left+q_right),
                flow_imbalance=abs(q_left+q_right-q_in)/q_in, inlet_mean_density=rho[0, stem].mean(),
                residual=residual)
