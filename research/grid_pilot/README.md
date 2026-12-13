@@ -77,4 +77,73 @@ The 15 pilot solves took **58.4 minutes** of measured serial wall time in total.
 | 256 | 2,070 | 3,640 | 1,602 |
 | 512 | 28,600 | 58,200 | 6,322 |
 
-**Next decision, not yet executed:** Before funding a full higher-resolution matrix, test sensitivity to the stopping window for the near-threshold splitter and repeat the cheap wide bend with independent grid refinements to investigate the nonmonotonic sequence. Compare fixed physical port locations/lead lengths and curvature rasterization before attributing pressure drift to the wall alone. Prioritize a reference whose uncertainty is smaller than the 0.0785-point feasibility margin; if that cannot be demonstrated, report the near-threshold classification as unresolved. No adaptive policy, predictive descriptor study or higher-resolution run is part of this pilot.
+**Decision at pilot completion:** Before funding a full higher-resolution matrix, prioritize a reference whose uncertainty is smaller than the 0.0785-point feasibility margin. The targeted splitter follow-up is below. The proposed independent bend refinements and tests of port placement, lead length and curvature rasterization remain unexecuted.
+
+## Follow-up: the two near-threshold splitters
+
+The original pilot above is unchanged. This follow-up tests only the two splitter geometries, not the bend or an adaptive policy.
+
+![Cell masks at the ends of the ledges farthest from the junction, at N=16 and N=32. Dashed outlines are the physical designs; both become the same 15-cell ledge at N=16.](ledge_alias.png)
+
+**What is exact?** For the resolutions tested, the step height (W/4), clear opening (3W/4), stem and arm lengths are integer cell multiples throughout. The table shows **realized ledge length in cells**; bold means no snapping of the nominal face. This is geometric exactness of the axis-aligned mask, **not** exact hydrodynamic wall placement or exact port pressure.
+
+| Physical length | N=8 | N=16 | N=32 | N=64 |
+|---|---:|---:|---:|---:|
+| 29W/32 | 7 | 15 | **29** | **58** |
+| 30W/32 | 8 | **15** | **30** | **60** |
+
+More generally the shorter ledge is exactly representable for integer N divisible by 32; the longer one for N divisible by 16. At N=64 each ledge is 16 cells high with 48 cells open. Each N=64 fluid mask is exactly the corresponding N=32 mask replicated 2× in both axes.
+
+At 16, half-up rounding moves the 29W/32 face outward by W/32. The 30W/32 geometry is unchanged. The 16→32 change for the shorter design can therefore be decomposed **without fitting a model**: refine the *same* 30W/32 geometry first (54.164827% → 53.881428%, −0.283399 points); then shorten the ledge at fixed N=32 (53.881428% → 54.078524%, +0.197096 points). The net change of −0.086303 points hides partial cancellation. This attribution uses N=32 for the fixed-grid shape comparison; it is not a universal geometry-error correction. At 32→64, neither design changes nominal face position: remaining drift is mesh dependence of the flow and boundary treatment (including port sampling and finite Mach number), not ledge rounding.
+
+### Procedure
+
+The [instrumented update](reference.py) mirrors the production NumPy collision, link streaming and solid reset, and calls the production port reconstruction. Fluid properties, total flux, arm lengths and pressure normalization remain as above. At N=32, start from rest, evaluate first crossings of several residual tolerances on **one trajectory per design**, and continue to five consecutive windows below 10⁻¹⁰. Verify that the first 10⁻⁸ crossing reproduces the original pilot's step, share and pressure. Windows are 200 updates at 32 and 800 at 64, so they cover equal diffusive physical time. Report the output at the final window, not the best-looking intermediate value.
+
+**Initialization and verification:** Based on the pilot measurements, repeating the two N=64 cold runs at the old stopping tolerance projected about 8.4–9.3 serial hours (last-doubling vs N⁴ estimates). To spend time on verification instead of startup transients, use a [CPU stationary initializer](stationary_start.py). At relaxation time one all post-collision populations depend only on density and velocity. One ordinary collision/stream/port update therefore defines a local map of three macroscopic fields. The initializer drives its fixed-point defect to near roundoff using a sparse Jacobian frozen at rest, then supplies ordinary populations to the **same time update**. There is no continuum surrogate, altered wall rule, GPU or learned model. Cross-check this shortcut by running both initialization paths on the same N=32 grids. At 64, the recorded transient starts from the stationary estimate, **not from rest**; do not compare its update count to cold-start iteration counts. Startup iteration histories give max absolute componentwise defect/correction (in lattice units); time-step histories give relative L2 velocity increments.
+
+Commands from the repository root (PowerShell, NumPy/SciPy/Matplotlib environment):
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+foreach ($design in 'split29','split30') {
+    python -m research.grid_pilot.reference $design 32
+    python -m research.grid_pilot.reference $design 32 --warm-check
+    python -m research.grid_pilot.reference $design 64
+}
+python -m research.grid_pilot.alias_figure
+python -m research.grid_pilot.reference_report
+python -m unittest -v research.grid_pilot.test_reference
+```
+
+Each command runs in a fresh worker. Pass `--outdir` to keep independent repeats separate. The [CSV histories](reference_history/) contain the sampled residual, left share in percent, raw Δp, dimensionless D, signed flux imbalance, elapsed wall time and process high-water RSS including setup. The first N=32 sample is after 399 updates (two velocity checks); a warm-start update count excludes construction of the initial populations. Timings are indicative: the 32- and 64-cell series overlapped on the same CPU; reported totals include setup, but not interpreter startup. The estimates for future refinement are serial worker-hours, not a promise about wall-clock completion.
+
+### Exact-geometry refinement: results and limits
+
+**Stopping sensitivity at N=32.** The rows below are first crossings on trajectories from rest; the last row is an independent stationary initialization followed by ordinary time stepping on the same grid. The criterion measures change in the whole velocity field, not error in left share. Tightening it need not move each individual observable monotonically.
+
+| N=32 stopping rule | Updates, both designs | Shorter ledge left (%) | Longer ledge left (%) |
+|---|---:|---:|---:|
+| First residual < 10⁻⁴ | 7,799 | 54.074789682 | 53.877764244 |
+| First residual < 10⁻⁶ | 12,799 | 54.078535437 | 53.881440352 |
+| Production: first residual < 10⁻⁸ | 57,199 | 54.078523638 | 53.881428113 |
+| First residual < 10⁻⁹ | 130,599 | 54.078523595 | 53.881428132 |
+| First residual < 10⁻¹⁰ | 204,999 | 54.078523613 | 53.881428151 |
+| Final: five consecutive windows < 10⁻¹⁰ | 205,799 | 54.078523613 | 53.881428151 |
+| Independent warm check, five windows < 10⁻¹⁰ | 1,199 after startup | 54.078523660 | 53.881428197 |
+
+From the production stop to the final cold stop, left share changed by **−2.49×10⁻⁸ points** (shorter) and **+3.80×10⁻⁸ points** (longer). Final cold residuals were 9.71×10⁻¹¹ and 9.72×10⁻¹¹. Wall times / peak working sets were **4,173.5 s / 50.3 MiB** and **4,532.7 s / 51.0 MiB**. The longer case was rerun from rest after an interruption; all 960 overlapping samples had identical update counts, residuals, left shares and pressure results. The [interrupted history](reference_history/split30_32_interrupted.csv) is retained separately and is not counted as an independent replicate.
+
+Both production crossings reproduced the pilot measurements. Relative to the independent warm checks, the production stopping point differed by **2.2×10⁻⁸ and 8.4×10⁻⁸ percentage points**, respectively, and by about **4.1×10⁻⁷** in dimensionless pressure drop D for each. Even the loose 10⁻⁴ rule changed the observed split by less than 0.004 points here. The 32→64 shifts below are over a million times bigger than the measured production-to-warm discrepancies. Iteration error at the tested stopping rule does not explain the change in feasibility. These are measured sensitivities, not mathematical error bounds.
+
+| Physical length | Left at 32 | Left at 64 | Change (points) | 64 minus lower bound (points) | D at 32 → 64 | Discrete decision at 32 → 64 |
+|---|---:|---:|---:|---:|---|---|
+| 29W/32 | 54.078524% | 53.949855% | −0.128669 | −0.050145 | 75.26919 → 75.68695 | pass → fail |
+| 30W/32 | 53.881428% | 53.753829% | −0.127600 | −0.246171 | 75.41861 → 75.83588 | fail → fail |
+
+Both N=64 warm starts took four sparse corrections. Both then completed five consecutive ordinary 800-update checks below 10⁻¹⁰ (4,799 ordinary updates total, final residuals 1.19×10⁻¹² and 1.08×10⁻¹²). The raw lattice pressure drops were 0.00002463767876 and 0.00002468616018; signed volume imbalances were +0.00739% and +0.00741%. Total times including initialization were 476.3 and 469.8 seconds, and peaks were 677.3 and 677.9 MiB. Most memory was used by the transient sparse factorization; a cold and a warm run are not comparable as simple solver-speed benchmarks.
+
+**Decision sensitivity:** A symmetric indicator of one last observed grid change about the 64-cell share gives **[53.82119%, 54.07852%]** for the shorter ledge and **[53.62623%, 53.88143%]** for the longer. Only the former straddles 54%. This is a sensitivity scale, **not a confidence interval or a certified bound**. The shorter design has only two exact-geometry resolutions. Under an assumed leading error proportional to Δx or Δx², its respective extrapolations are 53.82119% and 53.90696%; both suggest a miss, but two points cannot establish that model. For the longer design there are three exact-geometry shares (16, 32, 64). A one-term power fit gives observed order 1.15 and extrapolated share 53.64932%. The coarser point uses the pilot stopping rule. Three points fit three parameters without an independent check: evidence for a miss is stronger here, not conclusive. The relative pressure order persists at 64 even though the feasible set changes.
+
+**Capacity decision:** No N=128 solve was launched. For the same warm-start protocol, a planning scenario scales setup time by eight (2D sparse direct factorization) and ordinary continuation by sixteen (four times as many sites and four times as many updates per physical window). Using each measured N=64 setup/continuation split gives **4.15 serial hours for both N=128 runs** if five windows still suffice. Continuing the measured 32→64 warm-worker RSS ratios gives roughly **2.57 GiB** peak for one N=128 worker. Sparse fill, available memory bandwidth and required windows can change those estimates considerably. If a continuum decision is required, another exact-geometry grid for the shorter design would test the trend; no such evidence is assumed here.
