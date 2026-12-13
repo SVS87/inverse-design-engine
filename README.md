@@ -2,6 +2,8 @@
 
 A local engineering workbench for sizing a cantilever, designing a flow splitter, and analyzing a fixed 90° bend. The browser and command-line tools call the same Python applications.
 
+The separate [grid-discretization research pilot](research/grid_pilot/README.md) compares fixed splitter and curved-bend geometries. It does not modify the app or enable adaptive selection.
+
 ## Quick start
 
 From the repository root in PowerShell, create and activate an environment, install the browser dependencies, and launch:
